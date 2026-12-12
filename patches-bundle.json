@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-12T04:07:16",
-  "description": "## [1.1.1](https://github.com/d3vdays/morphe-smart-intro-skip/compare/v1.1.0...v1.1.1) (2026-12-12)\n\n### 🐛 Bug Fixes\n\n* Add cloud IP audio fallbacks and set Render URL as default backend ([3920c45](https://github.com/d3vdays/morphe-smart-intro-skip/commit/3920c454c22bf3d6e924477db6ca37dc5e56927e))",
-  "download_url": "https://github.com/d3vdays/morphe-smart-intro-skip/releases/download/v1.1.1/patches-1.1.1.mpp",
+  "created_at": "2026-12-12T06:28:11",
+  "description": "## [1.1.4](https://github.com/d3vdays/morphe-smart-intro-skip/compare/v1.1.3...v1.1.4) (2026-12-12)\n\n### 🐛 Bug Fixes\n\n* Use ttskip.onrender.com across Pixel & TV and whitelist in TizenTube Cobalt CSP ([92f8a3a](https://github.com/d3vdays/morphe-smart-intro-skip/commit/92f8a3a781d58cfcaaec5f9e490f531c429a9021))",
+  "download_url": "https://github.com/d3vdays/morphe-smart-intro-skip/releases/download/v1.1.4/patches-1.1.4.mpp",
   "signature_download_url": "",
-  "version": "1.1.1"
+  "version": "1.1.4"
 }
