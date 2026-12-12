@@ -23,7 +23,7 @@ val smartIntroSkipPatch = patch(
 
     val backendUrlOption = stringOption(
         key = "backendUrl",
-        default = "https://morphe-smart-intro-skip.onrender.com",
+        default = "https://ttskip.onrender.com",
         title = "Smart Intro Backend URL",
         description = "HTTPS base URL of your Smart Intro Skipper backend."
     )
@@ -68,7 +68,7 @@ val smartIntroSkipPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
-        val backendUrl = (backendUrlOption.value ?: "https://morphe-smart-intro-skip.onrender.com").trim().trimEnd('/')
+        val backendUrl = (backendUrlOption.value ?: "https://ttskip.onrender.com").trim().trimEnd('/')
         val minConf = minConfidenceOption.value?.toDoubleOrNull()?.coerceIn(0.1, 1.0) ?: 0.65
         val fallbackCategory = (fallbackCategoryOption.value ?: "music_offtopic").trim()
         val startMuteMs = startMuteMsOption.value?.toLongOrNull()?.coerceIn(0L, 2500L) ?: 900L

@@ -83,7 +83,7 @@ public final class SmartIntroSkipExtension {
 
     /** Replaced at patch time by SmartIntroSkipPatch. */
     private static String getBackendUrl() {
-        return "https://morphe-smart-intro-skip.onrender.com";
+        return "https://ttskip.onrender.com";
     }
 
     /** Replaced at patch time by SmartIntroSkipPatch. */

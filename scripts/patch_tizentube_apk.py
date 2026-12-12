@@ -14,6 +14,7 @@ from pathlib import Path
 
 ORIG_WITH_QUERY = b"https://cdn.jsdelivr.net/npm/@foxreis/tizentube/dist/userScript.js?v="
 ORIG_PLAIN = b"https://cdn.jsdelivr.net/npm/@foxreis/tizentube/dist/userScript.js"
+ORIG_CSP_HOST = b"dearrow-thumb.ajay.app"
 
 
 def make_same_length_url(base_url: str, target_len: int, suffix: bytes = b"") -> bytes:
@@ -31,9 +32,15 @@ def make_same_length_url(base_url: str, target_len: int, suffix: bytes = b"") ->
     return result
 
 
-def patch_apk(input_apk: Path, output_apk: Path, new_script_url: str) -> None:
+def patch_apk(input_apk: Path, output_apk: Path, new_script_url: str, csp_host: str) -> None:
     repl_with_query = make_same_length_url(new_script_url, len(ORIG_WITH_QUERY), suffix=b"&v=")
     repl_plain = make_same_length_url(new_script_url, len(ORIG_PLAIN), suffix=b"")
+
+    csp_bytes = csp_host.encode("ascii")
+    if len(csp_bytes) > len(ORIG_CSP_HOST):
+        raise ValueError(f"CSP host '{csp_host}' ({len(csp_bytes)}B) exceeds {len(ORIG_CSP_HOST)}B slot")
+    repl_csp_host = csp_bytes + (b"\x00" * (len(ORIG_CSP_HOST) - len(csp_bytes)))
+    assert len(repl_csp_host) == len(ORIG_CSP_HOST)
 
     patched_files = 0
     total_replacements = 0
@@ -49,17 +56,20 @@ def patch_apk(input_apk: Path, output_apk: Path, new_script_url: str) -> None:
 
             data = zin.read(item.filename)
 
-            if item.filename.endswith(".so") and ORIG_PLAIN in data:
+            if item.filename.endswith(".so") and (ORIG_PLAIN in data or ORIG_CSP_HOST in data):
                 c1 = data.count(ORIG_WITH_QUERY)
                 if c1:
                     data = data.replace(ORIG_WITH_QUERY, repl_with_query)
                 c2 = data.count(ORIG_PLAIN)
                 if c2:
                     data = data.replace(ORIG_PLAIN, repl_plain)
-                if c1 or c2:
+                c3 = data.count(ORIG_CSP_HOST)
+                if c3:
+                    data = data.replace(ORIG_CSP_HOST, repl_csp_host)
+                if c1 or c2 or c3:
                     patched_files += 1
-                    total_replacements += c1 + c2
-                    print(f"Patched {item.filename}: {c1} query URL(s), {c2} plain URL(s)")
+                    total_replacements += c1 + c2 + c3
+                    print(f"Patched {item.filename}: {c1} query URL(s), {c2} plain URL(s), {c3} CSP host(s)")
 
             # Preserve exact compression method (STORE for .so and resources.arsc!)
             out_info = zipfile.ZipInfo(item.filename, date_time=item.date_time)
@@ -83,8 +93,13 @@ def main() -> int:
         default="https://cdn.jsdelivr.net/gh/d3vdays/morphe-smart-intro-skip/t.js",
         help="Replacement userScript URL (must be <= 65 chars)",
     )
+    parser.add_argument(
+        "--csp-host",
+        default="ttskip.onrender.com",
+        help="Backend hostname to inject into Cobalt CSP allow-list (must be <= 22 chars)",
+    )
     args = parser.parse_args()
-    patch_apk(args.input, args.output, args.url)
+    patch_apk(args.input, args.output, args.url, args.csp_host)
     return 0
 
 

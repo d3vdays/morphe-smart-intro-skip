@@ -3,7 +3,7 @@
   if (window.__smartIntroInstalled) return;
   window.__smartIntroInstalled = true;
 
-  const BACKEND_BASE = 'https://morphe-smart-intro-skip.onrender.com';
+  const BACKEND_BASE = 'https://ttskip.onrender.com';
   const MIN_CONF = 0.65;
   const MAX_START_MUTE_MS = 900;
   const INTRO_CATS = new Set(['music_offtopic', 'selfpromo', 'intro', 'sponsor']);
