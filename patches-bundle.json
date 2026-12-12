@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-12T02:08:19",
-  "description": "## [1.1.0](https://github.com/d3vdays/morphe-smart-intro-skip/compare/v1.0.0...v1.1.0) (2026-12-12)\n\n### ✨ New Features\n\n* Add fail-safe brief start-of-track auto-mute and tune Bollywood ATV intro detection ([f0872ee](https://github.com/d3vdays/morphe-smart-intro-skip/commit/f0872ee0775dda50f21b6620e9139337e9938c98))",
-  "download_url": "https://github.com/d3vdays/morphe-smart-intro-skip/releases/download/v1.1.0/patches-1.1.0.mpp",
+  "created_at": "2026-12-12T04:07:16",
+  "description": "## [1.1.1](https://github.com/d3vdays/morphe-smart-intro-skip/compare/v1.1.0...v1.1.1) (2026-12-12)\n\n### 🐛 Bug Fixes\n\n* Add cloud IP audio fallbacks and set Render URL as default backend ([3920c45](https://github.com/d3vdays/morphe-smart-intro-skip/commit/3920c454c22bf3d6e924477db6ca37dc5e56927e))",
+  "download_url": "https://github.com/d3vdays/morphe-smart-intro-skip/releases/download/v1.1.1/patches-1.1.1.mpp",
   "signature_download_url": "",
-  "version": "1.1.0"
+  "version": "1.1.1"
 }
