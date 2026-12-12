@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: morphe-smart-intro-skip
+    name: ttskip
     runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
