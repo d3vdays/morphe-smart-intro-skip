@@ -13,17 +13,18 @@ from app.models import IntroDetection, VideoMetadata
 
 logger = logging.getLogger(__name__)
 
-GEMINI_PROMPT = """You are an expert audio analyst for YouTube Music and Indian/Bollywood/regional music videos.
-Listen carefully to this audio clip (the beginning of a YouTube song/music video).
+GEMINI_PROMPT = """You are an expert audio/video analyst for YouTube Music and Indian/Bollywood/regional music videos.
+Watch and listen carefully to the first 60 seconds of this YouTube song/music video.
 
 Determine if there is a NON-MUSIC INTRO or SELF-PROMOTION before the actual song begins, such as:
-- Record label logo stings (T-Series, Zee Music, Sony Music India, YRF, Tips, Saregama, Speed Records, etc.)
+- Record label logo stings or channel intros (T-Series, Zee Music, Sony Music India, YRF, Tips, Saregama, Speed Records, Shemaroo, Asha Bhosle Hit Songs, etc.)
 - Spoken self-promotions ("Subscribe to our channel", "Hit the bell icon", "Watch the full movie on...", "Presenting...")
-- Movie trailer dialogues, cinematic sound effects, or disclaimers before the song's music starts.
+- Movie trailer dialogues, cinematic sound effects, title cards, or disclaimers before the song's music starts.
 
 IMPORTANT:
 - Do NOT mark actual musical intros (guitar, piano, synth buildup, alaap, beats, orchestral opening of the song itself) as non-music intro!
 - If the song music starts immediately (within 0-3 seconds) with no promo/logo/dialogue, set has_intro to false.
+- Be precise to 0.5 seconds for intro_end_sec (the exact timestamp when the actual song music begins).
 
 Return ONLY valid JSON with this exact schema:
 {
@@ -34,6 +35,94 @@ Return ONLY valid JSON with this exact schema:
   "reason": string
 }
 """
+
+
+def _parse_gemini_intro_json(meta: VideoMetadata, raw: str, detector_name: str) -> Optional[IntroDetection]:
+    parsed = json.loads(raw)
+    has_intro = bool(parsed.get("has_intro", False))
+    end_sec = float(parsed.get("intro_end_sec", 0.0))
+    conf = float(parsed.get("confidence", 0.0))
+    category = str(parsed.get("category", "none"))
+    if category not in ("music_offtopic", "selfpromo", "intro", "none"):
+        category = "music_offtopic" if has_intro else "none"
+    reason = str(parsed.get("reason", "Gemini analysis"))
+
+    if has_intro and settings.min_intro_sec <= end_sec <= settings.max_intro_sec:
+        return IntroDetection(
+            video_id=meta.video_id,
+            has_intro=True,
+            start_sec=0.0,
+            end_sec=max(0.0, end_sec - settings.intro_safety_margin_sec),
+            category=category,  # type: ignore[arg-type]
+            confidence=round(min(1.0, max(0.0, conf)), 3),
+            detector=detector_name,
+            reason=reason[:200],
+        )
+
+    return IntroDetection(
+        video_id=meta.video_id,
+        has_intro=False,
+        start_sec=0.0,
+        end_sec=0.0,
+        category="none",
+        confidence=round(min(1.0, max(0.0, conf)), 3),
+        detector=detector_name,
+        reason=reason[:200],
+    )
+
+
+async def detect_via_gemini_youtube_url(meta: VideoMetadata) -> Optional[IntroDetection]:
+    """
+    Use Gemini 2.5 Flash's native YouTube URL understanding on the first 60s of the video.
+    Requires ZERO yt-dlp downloads, ZERO ffmpeg, and ZERO cookies (immune to cloud IP blocks!).
+    """
+    if not settings.gemini_api_key:
+        return None
+
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=settings.gemini_api_key)
+        youtube_url = f"https://www.youtube.com/watch?v={meta.video_id}"
+        context = (
+            f"Video Title: {meta.title}\n"
+            f"Channel: {meta.channel}\n"
+            f"Indian Music Label: {meta.is_indian_label}\n"
+        )
+
+        response = await client.aio.models.generate_content(
+            model=settings.gemini_model,
+            contents=[
+                types.Part(
+                    file_data=types.FileData(file_uri=youtube_url),
+                    video_metadata=types.VideoMetadata(start_offset="0s", end_offset="60s"),
+                ),
+                context + "\n" + GEMINI_PROMPT,
+            ],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.1,
+            ),
+        )
+
+        raw = (response.text or "").strip()
+        if not raw:
+            return None
+        det = _parse_gemini_intro_json(meta, raw, "gemini_youtube")
+        if det:
+            logger.info(
+                "Gemini YouTube analysis for %s: has_intro=%s end=%.2fs conf=%.2f (%s)",
+                meta.video_id,
+                det.has_intro,
+                det.end_sec,
+                det.confidence,
+                det.reason,
+            )
+        return det
+    except Exception as exc:
+        logger.warning("Gemini YouTube URL analysis failed for %s: %s", meta.video_id, exc)
+        return None
 
 
 async def detect_via_gemini_audio(
@@ -73,37 +162,7 @@ async def detect_via_gemini_audio(
         if not raw:
             return None
 
-        parsed = json.loads(raw)
-        has_intro = bool(parsed.get("has_intro", False))
-        end_sec = float(parsed.get("intro_end_sec", 0.0))
-        conf = float(parsed.get("confidence", 0.0))
-        category = str(parsed.get("category", "none"))
-        if category not in ("music_offtopic", "selfpromo", "intro", "none"):
-            category = "music_offtopic" if has_intro else "none"
-        reason = str(parsed.get("reason", "Gemini audio analysis"))
-
-        if has_intro and settings.min_intro_sec <= end_sec <= settings.max_intro_sec:
-            return IntroDetection(
-                video_id=meta.video_id,
-                has_intro=True,
-                start_sec=0.0,
-                end_sec=max(0.0, end_sec - settings.intro_safety_margin_sec),
-                category=category,  # type: ignore[arg-type]
-                confidence=round(min(1.0, max(0.0, conf)), 3),
-                detector="gemini_audio",
-                reason=reason[:200],
-            )
-
-        return IntroDetection(
-            video_id=meta.video_id,
-            has_intro=False,
-            start_sec=0.0,
-            end_sec=0.0,
-            category="none",
-            confidence=round(min(1.0, max(0.0, conf)), 3),
-            detector="gemini_audio",
-            reason=reason[:200],
-        )
+        return _parse_gemini_intro_json(meta, raw, "gemini_audio")
     except Exception as exc:
         logger.warning("Gemini audio analysis failed for %s: %s", meta.video_id, exc)
         return None

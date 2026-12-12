@@ -9,10 +9,14 @@ from typing import Dict
 from app.audio_utils import download_audio_clip
 from app.cache import IntroCache
 from app.config import settings
-from app.detectors.ai_audio import detect_via_acoustic_fallback, detect_via_gemini_audio
+from app.detectors.ai_audio import (
+    detect_via_acoustic_fallback,
+    detect_via_gemini_audio,
+    detect_via_gemini_youtube_url,
+)
 from app.detectors.atv_align import detect_via_atv_alignment
 from app.detectors.jingle_matcher import JingleMatcher
-from app.detectors.metadata import fetch_video_metadata, run_metadata_detectors
+from app.detectors.metadata import _fetch_oembed_metadata, fetch_video_metadata, run_metadata_detectors
 from app.models import IntroDetection, VideoMetadata
 
 logger = logging.getLogger(__name__)
@@ -63,6 +67,19 @@ class SmartIntroPipeline:
             )
 
     async def _run_pipeline(self, video_id: str) -> IntroDetection:
+        # Fast path: when Gemini API key is configured, use Gemini's native YouTube URL
+        # video+audio understanding on the first 60s FIRST (fast ~3-5s, zero yt-dlp/cookie blocks!).
+        if settings.enable_gemini_audio and settings.gemini_api_key:
+            fast_meta = await _fetch_oembed_metadata(video_id) or VideoMetadata(video_id=video_id)
+            yt_ai_hit = await detect_via_gemini_youtube_url(fast_meta)
+            if yt_ai_hit is not None:
+                if yt_ai_hit.has_intro and yt_ai_hit.confidence >= settings.min_confidence:
+                    self.cache.put(yt_ai_hit)
+                    return yt_ai_hit
+                if not yt_ai_hit.has_intro and yt_ai_hit.confidence >= 0.70:
+                    self.cache.put(yt_ai_hit)
+                    return yt_ai_hit
+
         meta = await fetch_video_metadata(video_id)
         if meta is None:
             meta = VideoMetadata(video_id=video_id)
