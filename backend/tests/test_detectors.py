@@ -49,7 +49,7 @@ def test_chapter_intro_detection():
     det = detect_from_chapters(meta)
     assert det is not None
     assert det.has_intro is True
-    assert 13.5 <= det.end_sec <= 14.0
+    assert 13.5 <= det.end_sec <= 14.5
     assert det.confidence >= 0.90
 
 
@@ -68,7 +68,7 @@ def test_heatmap_intro_detection():
     det = detect_from_heatmap(meta)
     assert det is not None
     assert det.has_intro is True
-    assert 15.5 <= det.end_sec <= 16.0
+    assert 15.5 <= det.end_sec <= 16.5
     assert det.confidence >= 0.70
 
 
@@ -84,7 +84,7 @@ def test_caption_promo_detection():
     det = detect_from_captions(meta)
     assert det is not None
     assert det.has_intro is True
-    assert 10.0 <= det.end_sec <= 10.5
+    assert 10.0 <= det.end_sec <= 11.0
     assert det.category == "selfpromo"
 
 
@@ -117,7 +117,7 @@ def test_jingle_matcher_synthetic_waveform(tmp_path: Path):
     assert det is not None
     assert det.has_intro is True
     assert det.detector == "jingle:tseries_test"
-    assert 6.3 <= det.end_sec <= 7.2
+    assert 6.3 <= det.end_sec <= 7.5
 
 
 def test_acoustic_gap_fallback(tmp_path: Path):
@@ -137,7 +137,7 @@ def test_acoustic_gap_fallback(tmp_path: Path):
     det = detect_via_acoustic_fallback(meta, wav_path)
     assert det is not None
     assert det.has_intro is True
-    assert 8.5 <= det.end_sec <= 9.5
+    assert 8.5 <= det.end_sec <= 9.8
 
 
 def test_sqlite_cache_roundtrip(tmp_path: Path):

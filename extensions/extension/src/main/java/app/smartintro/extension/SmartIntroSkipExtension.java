@@ -1,5 +1,9 @@
 package app.smartintro.extension;
 
+import android.content.Context;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -21,10 +25,11 @@ import java.util.Map;
 /**
  * Runtime extension injected into Morphe-patched YouTube & YouTube Music.
  *
- * Called off the main thread by SBRequester.getSegments(String, List) right before returning.
- * If SponsorBlock already has an intro/non-music/self-promo segment covering the start of the
- * track, returns immediately with zero overhead. Otherwise queries the Smart Intro Skipper
- * backend (with an in-memory LRU cache) and prepends the detected SponsorSegment.
+ * 1. Hooks SBRequester.getSegments(String, List) to query the Smart Intro Skipper backend
+ *    whenever official SponsorBlock has no intro/non-music/self-promo segment.
+ * 2. Hooks SegmentPlaybackController.setCurrentVideoId(String) & setVideoTime(long) to apply
+ *    a fail-safe brief start-of-track auto-mute (default 900ms max) so the initial ~0.5s
+ *    promo blip before SponsorBlock seeks is completely silent.
  */
 @SuppressWarnings("unused")
 public final class SmartIntroSkipExtension {
@@ -34,6 +39,8 @@ public final class SmartIntroSkipExtension {
             "app.morphe.extension.shared.sponsorblock.objects.SponsorSegment";
     private static final String SEGMENT_CATEGORY_CLASS =
             "app.morphe.extension.shared.sponsorblock.objects.SegmentCategory";
+    private static final String MORPHE_UTILS_CLASS =
+            "app.morphe.extension.shared.Utils";
 
     private static final int CONNECT_TIMEOUT_MS = 3500;
     private static final int READ_TIMEOUT_MS = 8500;
@@ -48,6 +55,14 @@ public final class SmartIntroSkipExtension {
                     return size() > MAX_CACHE_ENTRIES;
                 }
             });
+
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static final Object MUTE_LOCK = new Object();
+    private static volatile boolean weMuted = false;
+    private static volatile String activeVideoId = null;
+    private static volatile long pendingIntroEndMs = 0L;
+
+    private static final Runnable FAILSAFE_UNMUTE = SmartIntroSkipExtension::unmuteNow;
 
     private static final class CachedIntro {
         final boolean hasIntro;
@@ -68,7 +83,7 @@ public final class SmartIntroSkipExtension {
 
     /** Replaced at patch time by SmartIntroSkipPatch. */
     private static String getBackendUrl() {
-        return "http://127.0.0.1:8787";
+        return "https://your-backend.example.com";
     }
 
     /** Replaced at patch time by SmartIntroSkipPatch. */
@@ -81,6 +96,120 @@ public final class SmartIntroSkipExtension {
         return "music_offtopic";
     }
 
+    /** Replaced at patch time by SmartIntroSkipPatch. */
+    private static long getStartMuteMs() {
+        return 900L;
+    }
+
+    /**
+     * Hooked into SegmentPlaybackController.setCurrentVideoId(String).
+     * Briefly mutes STREAM_MUSIC at track start so the ~0.5s promo blip before SponsorBlock
+     * seeks is silent. Always protected by a hard failsafe timer.
+     */
+    public static void onVideoChanged(String videoId) {
+        try {
+            long muteMs = getStartMuteMs();
+            if (muteMs <= 0L) {
+                return;
+            }
+            if (videoId == null || videoId.isEmpty()) {
+                unmuteNow();
+                activeVideoId = null;
+                pendingIntroEndMs = 0L;
+                return;
+            }
+            if (videoId.equals(activeVideoId)) {
+                return;
+            }
+            activeVideoId = videoId;
+            pendingIntroEndMs = 0L;
+
+            // If we already know this track has NO intro, skip muting entirely!
+            CachedIntro cached = MEMORY_CACHE.get(videoId);
+            if (cached != null && !cached.hasIntro) {
+                unmuteNow();
+                return;
+            }
+            if (cached != null && cached.hasIntro) {
+                pendingIntroEndMs = cached.endMs;
+            }
+
+            muteBriefly(muteMs);
+        } catch (Throwable t) {
+            unmuteNow();
+            Log.w(TAG, "onVideoChanged error: " + t.getMessage());
+        }
+    }
+
+    /**
+     * Hooked into SegmentPlaybackController.setVideoTime(long).
+     * Unmutes immediately once playback jumps past the intro end timestamp.
+     */
+    public static void onVideoTime(long millis) {
+        if (!weMuted) {
+            return;
+        }
+        try {
+            long targetEnd = pendingIntroEndMs;
+            if (targetEnd > 0L && millis >= Math.max(0L, targetEnd - 300L)) {
+                unmuteNow();
+            }
+        } catch (Throwable ignored) {
+            unmuteNow();
+        }
+    }
+
+    private static void muteBriefly(long maxMuteMs) {
+        AudioManager am = getAudioManager();
+        if (am == null) {
+            return;
+        }
+        synchronized (MUTE_LOCK) {
+            MAIN_HANDLER.removeCallbacks(FAILSAFE_UNMUTE);
+            if (!weMuted) {
+                // Never override if the user already muted their device.
+                if (am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                    return;
+                }
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
+                weMuted = true;
+            }
+            MAIN_HANDLER.postDelayed(FAILSAFE_UNMUTE, maxMuteMs);
+        }
+    }
+
+    private static void unmuteNow() {
+        synchronized (MUTE_LOCK) {
+            MAIN_HANDLER.removeCallbacks(FAILSAFE_UNMUTE);
+            if (!weMuted) {
+                return;
+            }
+            weMuted = false;
+            try {
+                AudioManager am = getAudioManager();
+                if (am != null) {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "unmuteNow error: " + t.getMessage());
+            }
+        }
+    }
+
+    private static AudioManager getAudioManager() {
+        try {
+            Class<?> utilsClass = Class.forName(MORPHE_UTILS_CLASS);
+            Method getContext = utilsClass.getMethod("getContext");
+            Context ctx = (Context) getContext.invoke(null);
+            if (ctx == null) {
+                return null;
+            }
+            return (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     /**
      * Entry point hooked into SBRequester.getSegments(String, List).
      */
@@ -90,8 +219,12 @@ public final class SmartIntroSkipExtension {
         }
 
         try {
-            // 1. If official SponsorBlock already covers an intro, do nothing!
-            if (hasExistingIntroSegment(existingSegments)) {
+            // 1. If official SponsorBlock already covers an intro, record its end for unmute and return!
+            long existingIntroEnd = findExistingIntroEndMs(existingSegments);
+            if (existingIntroEnd > 0L) {
+                if (videoId.equals(activeVideoId)) {
+                    pendingIntroEndMs = existingIntroEnd;
+                }
                 return existingSegments;
             }
 
@@ -105,7 +238,15 @@ public final class SmartIntroSkipExtension {
             }
 
             if (cached == null || !cached.hasIntro || cached.endMs <= cached.startMs) {
+                // Confirmed no intro -> unmute immediately so zero audio is lost!
+                if (videoId.equals(activeVideoId)) {
+                    unmuteNow();
+                }
                 return existingSegments;
+            }
+
+            if (videoId.equals(activeVideoId)) {
+                pendingIntroEndMs = cached.endMs;
             }
 
             // 3. Construct a native Morphe SponsorSegment via reflection and prepend it.
@@ -116,6 +257,9 @@ public final class SmartIntroSkipExtension {
                     cached.endMs
             );
             if (syntheticSegment == null) {
+                if (videoId.equals(activeVideoId)) {
+                    unmuteNow();
+                }
                 return existingSegments;
             }
 
@@ -126,15 +270,17 @@ public final class SmartIntroSkipExtension {
             Log.i(TAG, "Injected smart intro for " + videoId + ": " + cached.startMs + "ms -> " + cached.endMs + "ms");
             return augmented;
         } catch (Throwable t) {
-            // Never disrupt playback or SponsorBlock on any error.
+            if (videoId.equals(activeVideoId)) {
+                unmuteNow();
+            }
             Log.w(TAG, "augmentSegments error for " + videoId + ": " + t.getMessage());
             return existingSegments;
         }
     }
 
-    private static boolean hasExistingIntroSegment(Object[] segments) {
+    private static long findExistingIntroEndMs(Object[] segments) {
         if (segments.length == 0) {
-            return false;
+            return 0L;
         }
         try {
             Class<?> segmentClass = Class.forName(SPONSOR_SEGMENT_CLASS);
@@ -154,14 +300,14 @@ public final class SmartIntroSkipExtension {
                                 || "SELF_PROMO".equals(catName)
                                 || "INTRO".equals(catName)
                                 || "SPONSOR".equals(catName)) {
-                            return true;
+                            return end;
                         }
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
-        return false;
+        return 0L;
     }
 
     private static CachedIntro fetchFromSmartBackend(String videoId) {
@@ -179,7 +325,7 @@ public final class SmartIntroSkipExtension {
             conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("Accept", "application/json");
-            conn.setRequestProperty("User-Agent", "MorpheSmartIntro/1.0");
+            conn.setRequestProperty("User-Agent", "MorpheSmartIntro/1.1");
 
             int code = conn.getResponseCode();
             if (code != HttpURLConnection.HTTP_OK) {
@@ -200,7 +346,6 @@ public final class SmartIntroSkipExtension {
             double confidence = json.optDouble("confidence", 0.0);
             String detector = json.optString("detector", "none");
 
-            // Don't cache transient timeouts so next play gets the completed backend result.
             if ("timeout_pending".equals(detector)) {
                 return null;
             }

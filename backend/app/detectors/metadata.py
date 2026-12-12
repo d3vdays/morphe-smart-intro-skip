@@ -4,9 +4,9 @@ import asyncio
 import json
 import logging
 import re
-import shutil
 from typing import Optional
 
+from app.audio_utils import resolve_binary, subprocess_env
 from app.config import settings
 from app.models import IntroDetection, VideoMetadata
 
@@ -84,13 +84,14 @@ def is_indian_music_label(channel: str) -> bool:
 
 async def fetch_video_metadata(video_id: str) -> Optional[VideoMetadata]:
     """Fetch YouTube video metadata (chapters, heatmap, channel, title) via yt-dlp --dump-json."""
-    if shutil.which("yt-dlp") is None:
+    ytdlp_bin = resolve_binary("yt-dlp")
+    if ytdlp_bin is None:
         logger.warning("yt-dlp not found; cannot fetch video metadata")
         return None
 
     url = f"https://www.youtube.com/watch?v={video_id}"
     cmd = [
-        "yt-dlp",
+        ytdlp_bin,
         "--no-playlist",
         "--no-warnings",
         "--skip-download",
@@ -105,8 +106,9 @@ async def fetch_video_metadata(video_id: str) -> Optional[VideoMetadata]:
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=subprocess_env(),
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=8.0)
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=12.0)
         if proc.returncode != 0 or not stdout.strip():
             logger.debug("yt-dlp metadata failed for %s: %s", video_id, stderr.decode(errors="ignore")[:300])
             return None

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from typing import Optional, Tuple
@@ -16,8 +18,29 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 
+def subprocess_env() -> dict[str, str]:
+    """Ensure Homebrew and venv bin directories are on PATH (needed by yt-dlp for deno & ffmpeg)."""
+    env = os.environ.copy()
+    extra = ["/opt/homebrew/bin", "/usr/local/bin", str(Path(sys.executable).parent)]
+    current = env.get("PATH", "")
+    env["PATH"] = ":".join(extra + ([current] if current else []))
+    return env
+
+
+def resolve_binary(name: str) -> Optional[str]:
+    """Find a CLI binary in Homebrew bin directories, current venv, or PATH."""
+    for extra_dir in ("/opt/homebrew/bin", "/usr/local/bin"):
+        candidate = Path(extra_dir) / name
+        if candidate.exists():
+            return str(candidate)
+    venv_candidate = Path(sys.executable).parent / name
+    if venv_candidate.exists():
+        return str(venv_candidate)
+    return shutil.which(name)
+
+
 def has_audio_tools() -> bool:
-    return shutil.which("yt-dlp") is not None and shutil.which("ffmpeg") is not None
+    return resolve_binary("yt-dlp") is not None and resolve_binary("ffmpeg") is not None
 
 
 async def download_audio_clip(
@@ -30,7 +53,9 @@ async def download_audio_clip(
     Download only the first `max_seconds` of a YouTube video's audio as mono WAV.
     Uses yt-dlp + ffmpeg so we only transfer a tiny slice (~200-400 KB).
     """
-    if not has_audio_tools():
+    ytdlp_bin = resolve_binary("yt-dlp")
+    ffmpeg_bin = resolve_binary("ffmpeg")
+    if not ytdlp_bin or not ffmpeg_bin:
         logger.warning("yt-dlp or ffmpeg not found in PATH; skipping audio download")
         return None
 
@@ -41,15 +66,23 @@ async def download_audio_clip(
         return wav_path
 
     url = f"https://www.youtube.com/watch?v={video_id}"
+    out_template = str(target_dir / f"{video_id}_{max_seconds}s.%(ext)s")
 
-    # Step 1: Resolve direct audio stream URL via yt-dlp (fast, no full download)
     ytdlp_cmd = [
-        "yt-dlp",
+        ytdlp_bin,
         "--no-playlist",
         "--no-warnings",
         "-f",
         "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
-        "-g",
+        "--download-sections",
+        f"*0:00-{max_seconds}",
+        "-x",
+        "--audio-format",
+        "wav",
+        "--postprocessor-args",
+        f"ffmpeg:-ac 1 -ar {sample_rate}",
+        "-o",
+        out_template,
         url,
     ]
     if settings.ytdlp_cookies_file:
@@ -60,41 +93,11 @@ async def download_audio_clip(
             *ytdlp_cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=subprocess_env(),
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=10.0)
-        if proc.returncode != 0 or not stdout.strip():
-            logger.debug("yt-dlp -g failed for %s: %s", video_id, stderr.decode(errors="ignore")[:300])
-            return None
-
-        stream_url = stdout.decode().strip().splitlines()[0]
-
-        # Step 2: Stream only the first `max_seconds` directly via ffmpeg into 8kHz mono WAV
-        ffmpeg_cmd = [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-t",
-            str(max_seconds),
-            "-i",
-            stream_url,
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            str(sample_rate),
-            "-f",
-            "wav",
-            str(wav_path),
-        ]
-        fproc = await asyncio.create_subprocess_exec(
-            *ffmpeg_cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, fstderr = await asyncio.wait_for(fproc.communicate(), timeout=12.0)
-        if fproc.returncode != 0 or not wav_path.exists() or wav_path.stat().st_size < 1024:
-            logger.debug("ffmpeg failed for %s: %s", video_id, fstderr.decode(errors="ignore")[:300])
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=22.0)
+        if proc.returncode != 0 or not wav_path.exists() or wav_path.stat().st_size < 1024:
+            logger.debug("yt-dlp audio download failed for %s: %s", video_id, stderr.decode(errors="ignore")[:300])
             return None
 
         return wav_path

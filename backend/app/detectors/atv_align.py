@@ -14,6 +14,8 @@ from app.audio_utils import (
     download_audio_clip,
     load_wav_mono,
     normalized_2d_cross_correlation,
+    resolve_binary,
+    subprocess_env,
 )
 from app.config import settings
 from app.models import IntroDetection, VideoMetadata
@@ -47,7 +49,8 @@ async def find_clean_atv_video_id(meta: VideoMetadata) -> Optional[str]:
     Search YouTube for the clean 'Provided to YouTube by' Art Track (Topic channel)
     matching this Official Music Video.
     """
-    if shutil.which("yt-dlp") is None:
+    ytdlp_bin = resolve_binary("yt-dlp")
+    if ytdlp_bin is None:
         return None
 
     query = build_clean_song_query(meta)
@@ -56,7 +59,7 @@ async def find_clean_atv_video_id(meta: VideoMetadata) -> Optional[str]:
 
     search_expr = f"ytsearch5:{query} topic"
     cmd = [
-        "yt-dlp",
+        ytdlp_bin,
         "--no-warnings",
         "--flat-playlist",
         "--dump-single-json",
@@ -67,8 +70,9 @@ async def find_clean_atv_video_id(meta: VideoMetadata) -> Optional[str]:
             *cmd,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=subprocess_env(),
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=6.0)
+        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10.0)
         if proc.returncode != 0 or not stdout.strip():
             return None
 
@@ -142,8 +146,8 @@ async def detect_via_atv_alignment(
                 similarity,
             )
 
-            if similarity >= 0.52 and settings.min_intro_sec <= song_start_sec <= settings.max_intro_sec:
-                conf = min(0.98, 0.55 + (similarity - 0.52) * 1.1)
+            if similarity >= 0.38 and settings.min_intro_sec <= song_start_sec <= settings.max_intro_sec:
+                conf = min(0.98, 0.68 + (similarity - 0.38) * 1.1)
                 return IntroDetection(
                     video_id=meta.video_id,
                     has_intro=True,
@@ -156,7 +160,7 @@ async def detect_via_atv_alignment(
                 )
 
             # High similarity right at t ≈ 0 means this track ALREADY starts cleanly!
-            if similarity >= 0.55 and song_start_sec < settings.min_intro_sec:
+            if similarity >= 0.42 and song_start_sec < settings.min_intro_sec:
                 return IntroDetection(
                     video_id=meta.video_id,
                     has_intro=False,

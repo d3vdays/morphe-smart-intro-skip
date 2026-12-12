@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     min_confidence: float = 0.65
     min_intro_sec: float = 3.0
     max_intro_sec: float = 65.0
-    intro_safety_margin_sec: float = 0.25  # Stop slightly before song start so first beat isn't clipped
+    # End-time offset subtracted from detected intro end.
+    # Negative values add a small pad (e.g. -0.30 adds 0.30s) so trailing promo audio is fully skipped.
+    intro_safety_margin_sec: float = -0.30
     default_segment_category: str = "music_offtopic"  # music_offtopic | selfpromo | intro
     analysis_timeout_sec: float = 8.0
 

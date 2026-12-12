@@ -8,9 +8,6 @@ import com.android.tools.smali.dexlib2.Opcode
 /**
  * Matches Morphe's shared SponsorBlock segment fetcher:
  *   app.morphe.extension.shared.sponsorblock.requests.SBRequester.getSegments(String, List)
- *
- * Because this targets Morphe's own unobfuscated extension class, it works across
- * both YouTube and YouTube Music and survives Google app obfuscation updates.
  */
 object SBRequesterGetSegmentsFingerprint : Fingerprint(
     definingClass = "Lapp/morphe/extension/shared/sponsorblock/requests/SBRequester;",
@@ -21,6 +18,28 @@ object SBRequesterGetSegmentsFingerprint : Fingerprint(
     filters = listOf(
         opcode(Opcode.RETURN_OBJECT)
     )
+)
+
+/**
+ * Matches Morphe's shared SponsorBlock playback controller track-change hook.
+ */
+object SegmentPlaybackSetVideoIdFingerprint : Fingerprint(
+    definingClass = "Lapp/morphe/extension/shared/sponsorblock/SegmentPlaybackController;",
+    name = "setCurrentVideoId",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
+    returnType = "V",
+    parameters = listOf("Ljava/lang/String;")
+)
+
+/**
+ * Matches Morphe's shared SponsorBlock playback controller time-update hook.
+ */
+object SegmentPlaybackSetVideoTimeFingerprint : Fingerprint(
+    definingClass = "Lapp/morphe/extension/shared/sponsorblock/SegmentPlaybackController;",
+    name = "setVideoTime",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
+    returnType = "V",
+    parameters = listOf("J")
 )
 
 object SmartIntroBackendUrlFingerprint : Fingerprint(
@@ -44,5 +63,13 @@ object SmartIntroFallbackCategoryFingerprint : Fingerprint(
     name = "getFallbackCategory",
     accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.STATIC),
     returnType = "Ljava/lang/String;",
+    parameters = listOf()
+)
+
+object SmartIntroStartMuteMsFingerprint : Fingerprint(
+    definingClass = "Lapp/smartintro/extension/SmartIntroSkipExtension;",
+    name = "getStartMuteMs",
+    accessFlags = listOf(AccessFlags.PRIVATE, AccessFlags.STATIC),
+    returnType = "J",
     parameters = listOf()
 )
