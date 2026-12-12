@@ -14,18 +14,20 @@
   let activeVideoId = null;
   let pendingIntroEnd = 0;
 
+  const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
   function getCurrentVideoId() {
     try {
-      if (window.sponsorblock && window.sponsorblock.videoID) {
-        return window.sponsorblock.videoID;
-      }
       if (location.hash && location.hash.includes('v=')) {
         const u = new URL(location.hash.substring(1), location.href);
         const v = u.searchParams.get('v');
-        if (v) return v;
+        if (v && YT_ID_RE.test(v)) return v;
+      }
+      if (window.sponsorblock && YT_ID_RE.test(window.sponsorblock.videoID || '')) {
+        return window.sponsorblock.videoID;
       }
       const u2 = new URL(location.href);
-      return u2.searchParams.get('v') || '';
+      const v2 = u2.searchParams.get('v') || '';
+      return YT_ID_RE.test(v2) ? v2 : '';
     } catch (_) {
       return '';
     }
