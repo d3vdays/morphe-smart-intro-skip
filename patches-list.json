@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "patches": [
     {
       "name": "Smart Intro Skip",
@@ -97,10 +97,10 @@
         {
           "key": "backendUrl",
           "title": "Smart Intro Backend URL",
-          "description": "HTTPS base URL of your Smart Intro Skipper backend (e.g. your Cloudflare Tunnel, Render, or Railway URL).",
+          "description": "HTTPS base URL of your Smart Intro Skipper backend.",
           "required": false,
           "type": "kotlin.String",
-          "default": "https://your-backend.example.com",
+          "default": "https://morphe-smart-intro-skip.onrender.com",
           "values": null
         },
         {
