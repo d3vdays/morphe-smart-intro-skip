@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import shutil
@@ -9,6 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional, Tuple
 
+import httpx
 import numpy as np
 from scipy.io import wavfile
 from scipy.signal import stft
@@ -16,6 +18,21 @@ from scipy.signal import stft
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+
+# Public Piped & Invidious instances used as fallback if YouTube blocks datacenter IPs
+PIPED_API_INSTANCES = [
+    "https://pipedapi.kavin.rocks",
+    "https://pipedapi.adminforge.de",
+    "https://api.piped.private.coffee",
+]
+
+INVIDIOUS_API_INSTANCES = [
+    "https://inv.nadeko.net",
+    "https://invidious.nerdvpn.de",
+    "https://yewtu.be",
+]
+
+YTDLP_CLIENT_ARGS = ["--extractor-args", "youtube:player_client=android_vr,ios,tv,web"]
 
 
 def subprocess_env() -> dict[str, str]:
@@ -39,8 +56,99 @@ def resolve_binary(name: str) -> Optional[str]:
     return shutil.which(name)
 
 
+def resolve_cookies_file() -> Optional[str]:
+    """Return path to yt-dlp cookies file (supports YTDLP_COOKIES_FILE or base64 YTDLP_COOKIES_B64)."""
+    if settings.ytdlp_cookies_file and Path(settings.ytdlp_cookies_file).exists():
+        return settings.ytdlp_cookies_file
+    b64 = os.environ.get("YTDLP_COOKIES_B64", "").strip()
+    if b64:
+        target = Path("/tmp/smart_intro_yt_cookies.txt")
+        if not target.exists():
+            try:
+                target.write_bytes(base64.b64decode(b64))
+            except Exception as exc:
+                logger.warning("Failed to decode YTDLP_COOKIES_B64: %s", exc)
+                return None
+        return str(target)
+    return None
+
+
 def has_audio_tools() -> bool:
     return resolve_binary("yt-dlp") is not None and resolve_binary("ffmpeg") is not None
+
+
+async def _fetch_audio_stream_via_public_api(video_id: str) -> Optional[str]:
+    """Fallback: resolve direct audio stream URL via public Piped/Invidious APIs."""
+    async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:
+        for base in PIPED_API_INSTANCES:
+            try:
+                resp = await client.get(f"{base}/streams/{video_id}")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    streams = data.get("audioStreams") or []
+                    if streams:
+                        best = max(streams, key=lambda s: int(s.get("bitrate") or 0))
+                        if best.get("url"):
+                            logger.info("Resolved audio stream for %s via Piped (%s)", video_id, base)
+                            return str(best["url"])
+            except Exception:
+                continue
+
+        for base in INVIDIOUS_API_INSTANCES:
+            try:
+                resp = await client.get(f"{base}/api/v1/videos/{video_id}")
+                if resp.status_code == 200:
+                    data = resp.json()
+                    formats = data.get("adaptiveFormats") or []
+                    audio_only = [f for f in formats if str(f.get("type", "")).startswith("audio/")]
+                    if audio_only:
+                        best = max(audio_only, key=lambda f: int(f.get("bitrate") or 0))
+                        if best.get("url"):
+                            logger.info("Resolved audio stream for %s via Invidious (%s)", video_id, base)
+                            return str(best["url"])
+            except Exception:
+                continue
+    return None
+
+
+async def _slice_stream_with_ffmpeg(
+    ffmpeg_bin: str,
+    stream_url: str,
+    max_seconds: int,
+    sample_rate: int,
+    wav_path: Path,
+) -> Optional[Path]:
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-loglevel",
+        "error",
+        "-t",
+        str(max_seconds),
+        "-i",
+        stream_url,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        str(sample_rate),
+        "-f",
+        "wav",
+        str(wav_path),
+    ]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=subprocess_env(),
+        )
+        await asyncio.wait_for(proc.communicate(), timeout=14.0)
+        if proc.returncode == 0 and wav_path.exists() and wav_path.stat().st_size > 1024:
+            return wav_path
+    except Exception as exc:
+        logger.debug("ffmpeg stream slice failed: %s", exc)
+    return None
 
 
 async def download_audio_clip(
@@ -51,12 +159,13 @@ async def download_audio_clip(
 ) -> Optional[Path]:
     """
     Download only the first `max_seconds` of a YouTube video's audio as mono WAV.
-    Uses yt-dlp + ffmpeg so we only transfer a tiny slice (~200-400 KB).
+    1. Primary: yt-dlp (with android_vr/ios/tv/web client fallback + optional cookies).
+    2. Fallback: public Piped/Invidious audio stream + ffmpeg slice (bypasses datacenter IP blocks).
     """
     ytdlp_bin = resolve_binary("yt-dlp")
     ffmpeg_bin = resolve_binary("ffmpeg")
-    if not ytdlp_bin or not ffmpeg_bin:
-        logger.warning("yt-dlp or ffmpeg not found in PATH; skipping audio download")
+    if not ffmpeg_bin:
+        logger.warning("ffmpeg not found in PATH; skipping audio download")
         return None
 
     target_dir = output_dir or Path(tempfile.mkdtemp(prefix="smart_intro_"))
@@ -68,45 +177,54 @@ async def download_audio_clip(
     url = f"https://www.youtube.com/watch?v={video_id}"
     out_template = str(target_dir / f"{video_id}_{max_seconds}s.%(ext)s")
 
-    ytdlp_cmd = [
-        ytdlp_bin,
-        "--no-playlist",
-        "--no-warnings",
-        "-f",
-        "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
-        "--download-sections",
-        f"*0:00-{max_seconds}",
-        "-x",
-        "--audio-format",
-        "wav",
-        "--postprocessor-args",
-        f"ffmpeg:-ac 1 -ar {sample_rate}",
-        "-o",
-        out_template,
-        url,
-    ]
-    if settings.ytdlp_cookies_file:
-        ytdlp_cmd.extend(["--cookies", settings.ytdlp_cookies_file])
+    # Attempt 1: yt-dlp with mobile/VR player clients
+    if ytdlp_bin:
+        ytdlp_cmd = [
+            ytdlp_bin,
+            "--no-playlist",
+            "--no-warnings",
+            *YTDLP_CLIENT_ARGS,
+            "-f",
+            "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
+            "--download-sections",
+            f"*0:00-{max_seconds}",
+            "-x",
+            "--audio-format",
+            "wav",
+            "--postprocessor-args",
+            f"ffmpeg:-ac 1 -ar {sample_rate}",
+            "-o",
+            out_template,
+            url,
+        ]
+        cookies = resolve_cookies_file()
+        if cookies:
+            ytdlp_cmd.extend(["--cookies", cookies])
 
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *ytdlp_cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=subprocess_env(),
-        )
-        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=22.0)
-        if proc.returncode != 0 or not wav_path.exists() or wav_path.stat().st_size < 1024:
-            logger.debug("yt-dlp audio download failed for %s: %s", video_id, stderr.decode(errors="ignore")[:300])
-            return None
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *ytdlp_cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=subprocess_env(),
+            )
+            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=22.0)
+            if proc.returncode == 0 and wav_path.exists() and wav_path.stat().st_size > 1024:
+                return wav_path
+            logger.info(
+                "yt-dlp audio download failed for %s (trying public API fallback): %s",
+                video_id,
+                stderr.decode(errors="ignore").strip().splitlines()[-1] if stderr else "unknown",
+            )
+        except Exception as exc:
+            logger.info("yt-dlp audio download error for %s: %s", video_id, exc)
 
-        return wav_path
-    except asyncio.TimeoutError:
-        logger.debug("Audio download timed out for %s", video_id)
-        return None
-    except Exception as exc:
-        logger.debug("Audio download error for %s: %s", video_id, exc)
-        return None
+    # Attempt 2: Piped / Invidious audio stream + ffmpeg slice
+    stream_url = await _fetch_audio_stream_via_public_api(video_id)
+    if stream_url:
+        return await _slice_stream_with_ffmpeg(ffmpeg_bin, stream_url, max_seconds, sample_rate, wav_path)
+
+    return None
 
 
 def load_wav_mono(path: Path) -> Tuple[int, np.ndarray]:
@@ -138,7 +256,6 @@ def compute_log_spec_features(
     freqs, _, Zxx = stft(audio, fs=sr, nperseg=nperseg, noverlap=noverlap)
     power = np.abs(Zxx) ** 2 + 1e-10
 
-    # Group FFT bins into `n_bands` log-spaced frequency bands (80 Hz .. sr/2)
     f_min = 80.0
     f_max = sr / 2.0
     edges = np.geomspace(f_min, f_max, n_bands + 1)
@@ -149,7 +266,6 @@ def compute_log_spec_features(
             bands[b] = power[mask].mean(axis=0)
 
     log_bands = np.log1p(bands * 1000.0)
-    # Per-frame zero-mean normalization for robustness against volume differences
     mean = log_bands.mean(axis=0, keepdims=True)
     std = log_bands.std(axis=0, keepdims=True) + 1e-6
     norm_bands = (log_bands - mean) / std

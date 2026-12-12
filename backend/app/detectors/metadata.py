@@ -6,7 +6,9 @@ import logging
 import re
 from typing import Optional
 
-from app.audio_utils import resolve_binary, subprocess_env
+import httpx
+
+from app.audio_utils import YTDLP_CLIENT_ARGS, resolve_binary, resolve_cookies_file, subprocess_env
 from app.config import settings
 from app.models import IntroDetection, VideoMetadata
 
@@ -82,24 +84,47 @@ def is_indian_music_label(channel: str) -> bool:
     return any(label in norm for label in ("t-series", "zee music", "sony music india", "saregama", "tips official", "aditya music", "lahari music"))
 
 
+async def _fetch_oembed_metadata(video_id: str) -> Optional[VideoMetadata]:
+    """Lightweight YouTube oEmbed fallback (never bot-blocked on datacenter IPs)."""
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            resp = await client.get(
+                "https://www.youtube.com/oembed",
+                params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                channel = str(data.get("author_name") or "")
+                return VideoMetadata(
+                    video_id=video_id,
+                    title=str(data.get("title") or ""),
+                    channel=channel,
+                    is_indian_label=is_indian_music_label(channel),
+                )
+    except Exception as exc:
+        logger.debug("oEmbed fallback failed for %s: %s", video_id, exc)
+    return None
+
+
 async def fetch_video_metadata(video_id: str) -> Optional[VideoMetadata]:
-    """Fetch YouTube video metadata (chapters, heatmap, channel, title) via yt-dlp --dump-json."""
+    """Fetch YouTube video metadata (chapters, heatmap, channel, title) via yt-dlp with oEmbed fallback."""
     ytdlp_bin = resolve_binary("yt-dlp")
     if ytdlp_bin is None:
-        logger.warning("yt-dlp not found; cannot fetch video metadata")
-        return None
+        return await _fetch_oembed_metadata(video_id)
 
     url = f"https://www.youtube.com/watch?v={video_id}"
     cmd = [
         ytdlp_bin,
         "--no-playlist",
         "--no-warnings",
+        *YTDLP_CLIENT_ARGS,
         "--skip-download",
         "--dump-single-json",
         url,
     ]
-    if settings.ytdlp_cookies_file:
-        cmd.extend(["--cookies", settings.ytdlp_cookies_file])
+    cookies = resolve_cookies_file()
+    if cookies:
+        cmd.extend(["--cookies", cookies])
 
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -109,27 +134,26 @@ async def fetch_video_metadata(video_id: str) -> Optional[VideoMetadata]:
             env=subprocess_env(),
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=12.0)
-        if proc.returncode != 0 or not stdout.strip():
-            logger.debug("yt-dlp metadata failed for %s: %s", video_id, stderr.decode(errors="ignore")[:300])
-            return None
-
-        info = json.loads(stdout.decode("utf-8", errors="ignore"))
-        channel = info.get("channel") or info.get("uploader") or ""
-        return VideoMetadata(
-            video_id=video_id,
-            title=info.get("title") or "",
-            channel=channel,
-            channel_id=info.get("channel_id") or "",
-            duration_sec=float(info.get("duration") or 0.0),
-            is_indian_label=is_indian_music_label(channel),
-            chapters=info.get("chapters") or [],
-            heatmap=info.get("heatmap") or [],
-            categories=info.get("categories") or [],
-            tags=info.get("tags") or [],
-        )
+        if proc.returncode == 0 and stdout.strip():
+            info = json.loads(stdout.decode("utf-8", errors="ignore"))
+            channel = info.get("channel") or info.get("uploader") or ""
+            return VideoMetadata(
+                video_id=video_id,
+                title=info.get("title") or "",
+                channel=channel,
+                channel_id=info.get("channel_id") or "",
+                duration_sec=float(info.get("duration") or 0.0),
+                is_indian_label=is_indian_music_label(channel),
+                chapters=info.get("chapters") or [],
+                heatmap=info.get("heatmap") or [],
+                categories=info.get("categories") or [],
+                tags=info.get("tags") or [],
+            )
+        logger.info("yt-dlp metadata failed for %s, falling back to oEmbed", video_id)
     except Exception as exc:
         logger.debug("Metadata fetch error for %s: %s", video_id, exc)
-        return None
+
+    return await _fetch_oembed_metadata(video_id)
 
 
 def detect_from_chapters(meta: VideoMetadata) -> Optional[IntroDetection]:
