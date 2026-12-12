@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
     # Gemini AI (optional — dramatically improves spoken promo & dialogue detection)
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     # Storage paths
     data_dir: Path = Path(__file__).resolve().parent.parent / "data"
