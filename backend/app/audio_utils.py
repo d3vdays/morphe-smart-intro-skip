@@ -177,13 +177,21 @@ async def download_audio_clip(
     url = f"https://www.youtube.com/watch?v={video_id}"
     out_template = str(target_dir / f"{video_id}_{max_seconds}s.%(ext)s")
 
-    # Attempt 1: yt-dlp with mobile/VR player clients
+    # Attempt 1: yt-dlp (use default cookie-capable clients when cookies are provided;
+    # mobile/VR clients like android_vr/ios do not support cookies)
     if ytdlp_bin:
+        cookies = resolve_cookies_file()
         ytdlp_cmd = [
             ytdlp_bin,
             "--no-playlist",
             "--no-warnings",
-            *YTDLP_CLIENT_ARGS,
+        ]
+        if cookies:
+            ytdlp_cmd.extend(["--cookies", cookies])
+        else:
+            ytdlp_cmd.extend(YTDLP_CLIENT_ARGS)
+
+        ytdlp_cmd.extend([
             "-f",
             "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio",
             "--download-sections",
@@ -196,10 +204,7 @@ async def download_audio_clip(
             "-o",
             out_template,
             url,
-        ]
-        cookies = resolve_cookies_file()
-        if cookies:
-            ytdlp_cmd.extend(["--cookies", cookies])
+        ])
 
         try:
             proc = await asyncio.create_subprocess_exec(

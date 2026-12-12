@@ -9,6 +9,7 @@ import httpx
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse
 
+from app.audio_utils import resolve_cookies_file
 from app.config import settings
 from app.models import IntroDetection, ManualOverrideRequest
 from app.pipeline import SmartIntroPipeline
@@ -86,6 +87,7 @@ async def health() -> dict:
     return {
         "status": "ok",
         "gemini_enabled": bool(settings.gemini_api_key and settings.enable_gemini_audio),
+        "cookies_loaded": bool(resolve_cookies_file()),
         "jingles_loaded": len(pipeline.jingle_matcher.templates),
         "cache": pipeline.cache.stats(),
     }

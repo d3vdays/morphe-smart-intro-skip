@@ -113,18 +113,21 @@ async def fetch_video_metadata(video_id: str) -> Optional[VideoMetadata]:
         return await _fetch_oembed_metadata(video_id)
 
     url = f"https://www.youtube.com/watch?v={video_id}"
+    cookies = resolve_cookies_file()
     cmd = [
         ytdlp_bin,
         "--no-playlist",
         "--no-warnings",
-        *YTDLP_CLIENT_ARGS,
+    ]
+    if cookies:
+        cmd.extend(["--cookies", cookies])
+    else:
+        cmd.extend(YTDLP_CLIENT_ARGS)
+    cmd.extend([
         "--skip-download",
         "--dump-single-json",
         url,
-    ]
-    cookies = resolve_cookies_file()
-    if cookies:
-        cmd.extend(["--cookies", cookies])
+    ])
 
     try:
         proc = await asyncio.create_subprocess_exec(
