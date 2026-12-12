@@ -1,3 +1,9 @@
+## [1.1.4](https://github.com/d3vdays/morphe-smart-intro-skip/compare/v1.1.3...v1.1.4) (2026-12-12)
+
+### 🐛 Bug Fixes
+
+* Use ttskip.onrender.com across Pixel & TV and whitelist in TizenTube Cobalt CSP ([92f8a3a](https://github.com/d3vdays/morphe-smart-intro-skip/commit/92f8a3a781d58cfcaaec5f9e490f531c429a9021))
+
 ## [1.1.1](https://github.com/d3vdays/morphe-smart-intro-skip/compare/v1.1.0...v1.1.1) (2026-12-12)
 
 ### 🐛 Bug Fixes
