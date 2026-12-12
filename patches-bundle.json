@@ -1,7 +1,7 @@
 {
-  "created_at": "",
-  "description": "",
-  "download_url": "",
+  "created_at": "2026-12-12T01:25:49",
+  "description": "## 1.0.0 (2026-12-12)\n\n### ✨ New Features\n\n* Add Smart Intro Skip Morphe patch and detection backend for YouTube & YouTube Music ([16a424d](https://github.com/d3vdays/morphe-smart-intro-skip/commit/16a424d7c8524e223e5652183dacca195aa9787e))",
+  "download_url": "https://github.com/d3vdays/morphe-smart-intro-skip/releases/download/v1.0.0/patches-1.0.0.mpp",
   "signature_download_url": "",
-  "version": ""
+  "version": "1.0.0"
 }
