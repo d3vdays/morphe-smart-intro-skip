@@ -132,8 +132,30 @@
 
       if (vid === activeVideoId) pendingIntroEnd = det.end_sec;
 
+      // Directly seek the HTML5 video because TizenTube's scheduleSkip() drops
+      // segments starting at 0.0 once video.currentTime > 0.3s.
+      const performDirectSkip = (attemptsLeft) => {
+        if (getCurrentVideoId() !== vid) return;
+        const v = document.querySelector('video');
+        if (v && v.readyState >= 1) {
+          if (v.currentTime < det.end_sec - 0.5) {
+            v.currentTime = det.end_sec;
+            unmuteVideo();
+            console.info('[SmartIntro] Directly skipped', vid, 'to', det.end_sec + 's');
+          }
+          return;
+        }
+        if (attemptsLeft > 0) setTimeout(() => performDirectSkip(attemptsLeft - 1), 150);
+      };
+      performDirectSkip(20);
+
+      // Map 'intro' -> 'selfpromo' since TizenTube sets 'intro' to manual-skip by default.
+      const cat = (det.category && det.category !== 'none' && det.category !== 'intro')
+        ? det.category
+        : 'selfpromo';
+
       const synthetic = {
-        category: det.category && det.category !== 'none' ? det.category : 'music_offtopic',
+        category: cat,
         actionType: 'skip',
         segment: [det.start_sec, det.end_sec],
         UUID: 'smart-intro-' + vid,
