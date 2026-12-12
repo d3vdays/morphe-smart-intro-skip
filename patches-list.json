@@ -1,10 +1,10 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "patches": [
     {
       "name": "Smart Intro Skip",
-      "description": "Automatically detects and skips unsubmitted self-promotion intros, Indian music label stings, and non-music dialogues when SponsorBlock has no intro segment. Apply together with Morphe's SponsorBlock patch.",
+      "description": "Automatically detects and skips unsubmitted self-promotion intros, Indian music label stings, and non-music dialogues when SponsorBlock has no intro segment, with optional brief start-of-track auto-mute. Apply together with Morphe's SponsorBlock patch.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -97,10 +97,10 @@
         {
           "key": "backendUrl",
           "title": "Smart Intro Backend URL",
-          "description": "Base URL of your Smart Intro Skipper backend (e.g. https://your-server.example.com or http://192.168.1.50:8787).",
+          "description": "HTTPS base URL of your Smart Intro Skipper backend (e.g. your Cloudflare Tunnel, Render, or Railway URL).",
           "required": false,
           "type": "kotlin.String",
-          "default": "http://127.0.0.1:8787",
+          "default": "https://your-backend.example.com",
           "values": null
         },
         {
@@ -127,6 +127,20 @@
             "Music: Non-Music Section (music_offtopic)": "music_offtopic",
             "Unpaid / Self Promotion (selfpromo)": "selfpromo",
             "Intermission / Intro Animation (intro)": "intro"
+          }
+        },
+        {
+          "key": "startMuteMs",
+          "title": "Brief start-of-track auto-mute",
+          "description": "Silences the initial ~0.5s audio blip while SponsorBlock/Smart Intro checks and skips the intro. Unmutes immediately once the skip lands or if no intro is found.",
+          "required": false,
+          "type": "kotlin.String",
+          "default": "900",
+          "values": {
+            "900 ms (Recommended)": "900",
+            "600 ms (Short)": "600",
+            "1200 ms (Slow network)": "1200",
+            "Disabled (0 ms)": "0"
           }
         }
       ]

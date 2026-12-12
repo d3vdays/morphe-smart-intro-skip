@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.0.0** (`main`) · **2 patches** across **2 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.1.0** (`main`) · **2 patches** across **2 apps** · back to [README](README.md)
 
 ---
 
@@ -10,7 +10,7 @@
 
 | Patch | Details |
 |---|---|
-| **Smart Intro Skip** | Automatically detects and skips unsubmitted self-promotion intros, Indian music label stings, and non-music dialogues when SponsorBlock has no intro segment. Apply together with Morphe's SponsorBlock patch.<br><sub>Options: Smart Intro Backend URL, Minimum detection confidence, SponsorBlock category for smart skips</sub> |
+| **Smart Intro Skip** | Automatically detects and skips unsubmitted self-promotion intros, Indian music label stings, and non-music dialogues when SponsorBlock has no intro segment, with optional brief start-of-track auto-mute. Apply together with Morphe's SponsorBlock patch.<br><sub>Options: Smart Intro Backend URL, Minimum detection confidence, SponsorBlock category for smart skips, +1 more</sub> |
 
 ---
 
@@ -20,6 +20,6 @@
 
 | Patch | Details |
 |---|---|
-| **Smart Intro Skip** | Automatically detects and skips unsubmitted self-promotion intros, Indian music label stings, and non-music dialogues when SponsorBlock has no intro segment. Apply together with Morphe's SponsorBlock patch.<br><sub>Options: Smart Intro Backend URL, Minimum detection confidence, SponsorBlock category for smart skips</sub> |
+| **Smart Intro Skip** | Automatically detects and skips unsubmitted self-promotion intros, Indian music label stings, and non-music dialogues when SponsorBlock has no intro segment, with optional brief start-of-track auto-mute. Apply together with Morphe's SponsorBlock patch.<br><sub>Options: Smart Intro Backend URL, Minimum detection confidence, SponsorBlock category for smart skips, +1 more</sub> |
 
 ---
