@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
 
+    # Optional persistent L2 cache (Upstash Redis REST — survives Render restarts forever)
+    upstash_redis_rest_url: str = ""
+    upstash_redis_rest_token: str = ""
+
     # Storage paths
     data_dir: Path = Path(__file__).resolve().parent.parent / "data"
     jingles_dir: Path = Path(__file__).resolve().parent.parent / "jingles"
