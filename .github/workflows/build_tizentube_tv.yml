@@ -1,0 +1,90 @@
+name: Build TizenTube SmartIntro TV APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      script_url:
+        description: "Smart Intro TizenTube userScript URL"
+        required: false
+        default: "https://morphe-smart-intro-skip.onrender.com/tt.js"
+
+jobs:
+  build-tv-apks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download latest official TizenTubeCobalt APKs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          TAG=$(gh release view --repo reisxd/TizenTubeCobalt --json tagName --jq .tagName)
+          echo "UPSTREAM_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Downloading official TizenTubeCobalt $TAG..."
+          gh release download "$TAG" --repo reisxd/TizenTubeCobalt -p "cobalt-arm.apk" -p "cobalt-arm64.apk" -D dist
+
+      - name: Locate Android build-tools (zipalign & apksigner)
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "BUILD_TOOLS=$BUILD_TOOLS" >> "$GITHUB_ENV"
+          echo "Using build-tools: $BUILD_TOOLS"
+
+      - name: Generate signing keystore
+        run: |
+          keytool -genkey -v -keystore smartintro-tv.jks \
+            -alias smartintro -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass smartintro123 -keypass smartintro123 \
+            -dname "CN=SmartIntroTV, OU=Personal, O=SmartIntro, L=Home, S=CA, C=US"
+
+      - name: Patch, align, and sign ARM & ARM64 APKs
+        run: |
+          SCRIPT_URL="${{ github.event.inputs.script_url || 'https://morphe-smart-intro-skip.onrender.com/tt.js' }}"
+          for ARCH in arm arm64; do
+            echo "=== Patching cobalt-${ARCH}.apk ==="
+            python3 scripts/patch_tizentube_apk.py \
+              --input "dist/cobalt-${ARCH}.apk" \
+              --output "dist/unsigned-${ARCH}.apk" \
+              --url "$SCRIPT_URL"
+
+            "$BUILD_TOOLS/zipalign" -p -f -v 4 \
+              "dist/unsigned-${ARCH}.apk" \
+              "dist/aligned-${ARCH}.apk" > /dev/null
+
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks smartintro-tv.jks \
+              --ks-key-alias smartintro \
+              --ks-pass pass:smartintro123 \
+              --key-pass pass:smartintro123 \
+              --out "dist/tizentube-smartintro-${ARCH}.apk" \
+              "dist/aligned-${ARCH}.apk"
+
+            "$BUILD_TOOLS/apksigner" verify "dist/tizentube-smartintro-${ARCH}.apk"
+          done
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          RELEASE_TAG="tizentube-tv-${UPSTREAM_TAG}"
+          gh release delete "$RELEASE_TAG" --yes 2>/dev/null || true
+          gh release create "$RELEASE_TAG" \
+            "dist/tizentube-smartintro-arm.apk" \
+            "dist/tizentube-smartintro-arm64.apk" \
+            --title "TizenTube Cobalt Smart Intro Skip (${UPSTREAM_TAG})" \
+            --notes "Patched official TizenTube Cobalt (${UPSTREAM_TAG}) for Android TV / Google TV with Smart Intro Skipper (Gemini 3.5 Flash Lite + brief HTML5 start auto-mute). Uses your Render backend at https://morphe-smart-intro-skip.onrender.com/tt.js.
+
+          **Which APK to install on Google TV:**
+          - **Chromecast with Google TV / Fire TV / most 32-bit TVs:** \`tizentube-smartintro-arm.apk\`
+          - **Google TV Streamer / Nvidia Shield (64-bit):** \`tizentube-smartintro-arm64.apk\`
+
+          *(Uninstall official TizenTube Cobalt first if installed, since this APK uses a different signing key.)*"
