@@ -82,7 +82,7 @@ def _pick_allowed_category(requested_categories_raw: Optional[str], detected_cat
     return settings.default_segment_category
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health() -> dict:
     return {
         "status": "ok",

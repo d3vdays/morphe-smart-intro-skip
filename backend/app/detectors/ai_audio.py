@@ -96,7 +96,7 @@ async def detect_via_gemini_youtube_url(meta: VideoMetadata) -> Optional[IntroDe
             contents=[
                 types.Part(
                     file_data=types.FileData(file_uri=youtube_url),
-                    video_metadata=types.VideoMetadata(start_offset="0s", end_offset="60s"),
+                    video_metadata=types.VideoMetadata(start_offset="0s", end_offset="40s"),
                 ),
                 context + "\n" + GEMINI_PROMPT,
             ],
