@@ -17,13 +17,16 @@ ORIG_PLAIN = b"https://cdn.jsdelivr.net/npm/@foxreis/tizentube/dist/userScript.j
 
 
 def make_same_length_url(base_url: str, target_len: int, suffix: bytes = b"") -> bytes:
-    prefix = base_url.encode("ascii") + b"?s="
+    raw = base_url.encode("ascii")
+    if len(raw) + len(suffix) == target_len:
+        return raw + suffix
+    prefix = raw + b"?"
     pad_len = target_len - len(prefix) - len(suffix)
-    if pad_len < 1:
+    if pad_len < 0:
         raise ValueError(
-            f"Replacement URL '{base_url}' is too long ({len(prefix) + len(suffix)} >= {target_len})"
+            f"Replacement URL '{base_url}' is too long ({len(prefix) + len(suffix)} > {target_len})"
         )
-    result = prefix + (b"0" * pad_len) + suffix
+    result = prefix + (b"1" * pad_len) + suffix
     assert len(result) == target_len
     return result
 
@@ -77,8 +80,8 @@ def main() -> int:
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument(
         "--url",
-        default="https://morphe-smart-intro-skip.onrender.com/tt.js",
-        help="Replacement userScript URL (must be <= 60 chars)",
+        default="https://cdn.jsdelivr.net/gh/d3vdays/morphe-smart-intro-skip/t.js",
+        help="Replacement userScript URL (must be <= 65 chars)",
     )
     args = parser.parse_args()
     patch_apk(args.input, args.output, args.url)

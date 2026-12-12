@@ -6,7 +6,7 @@ on:
       script_url:
         description: "Smart Intro TizenTube userScript URL"
         required: false
-        default: "https://morphe-smart-intro-skip.onrender.com/tt.js"
+        default: "https://cdn.jsdelivr.net/gh/d3vdays/morphe-smart-intro-skip/t.js"
 
 jobs:
   build-tv-apks:
@@ -48,7 +48,7 @@ jobs:
 
       - name: Patch, align, and sign ARM & ARM64 APKs
         run: |
-          SCRIPT_URL="${{ github.event.inputs.script_url || 'https://morphe-smart-intro-skip.onrender.com/tt.js' }}"
+          SCRIPT_URL="${{ github.event.inputs.script_url || 'https://cdn.jsdelivr.net/gh/d3vdays/morphe-smart-intro-skip/t.js' }}"
           for ARCH in arm arm64; do
             echo "=== Patching cobalt-${ARCH}.apk ==="
             python3 scripts/patch_tizentube_apk.py \
