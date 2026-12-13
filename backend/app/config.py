@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     analysis_timeout_sec: float = 8.0
 
     # Feature toggles
+    require_music_genre: bool = True  # Only analyze videos with YouTube genre == "Music"
     enable_metadata_detector: bool = True
     enable_atv_alignment: bool = True
     enable_jingle_matcher: bool = True

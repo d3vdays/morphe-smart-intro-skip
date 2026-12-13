@@ -45,6 +45,7 @@ class VideoMetadata(BaseModel):
     title: str = ""
     channel: str = ""
     channel_id: str = ""
+    genre: str = ""
     duration_sec: float = 0.0
     is_indian_label: bool = False
     chapters: list[dict] = Field(default_factory=list)

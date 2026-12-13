@@ -67,10 +67,28 @@ class SmartIntroPipeline:
             )
 
     async def _run_pipeline(self, video_id: str) -> IntroDetection:
+        fast_meta = await _fetch_oembed_metadata(video_id) or VideoMetadata(video_id=video_id)
+
+        # Gate: only analyze YouTube Music videos (genre == "Music") to save Gemini quota
+        # and avoid skipping talking intros on vlogs, news, tutorials, or podcasts.
+        if settings.require_music_genre and fast_meta.genre and fast_meta.genre.lower() != "music":
+            logger.info("Skipping %s: YouTube genre is '%s' (not Music)", video_id, fast_meta.genre)
+            skipped = IntroDetection(
+                video_id=video_id,
+                has_intro=False,
+                start_sec=0.0,
+                end_sec=0.0,
+                category="none",
+                confidence=1.0,
+                detector="skipped_non_music",
+                reason=f"Skipped: YouTube genre is '{fast_meta.genre}' (Music only)",
+            )
+            self.cache.put(skipped)
+            return skipped
+
         # Fast path: when Gemini API key is configured, use Gemini's native YouTube URL
-        # video+audio understanding on the first 60s FIRST (fast ~3-5s, zero yt-dlp/cookie blocks!).
+        # video+audio understanding on the first 40s FIRST (fast ~3-5s, zero yt-dlp/cookie blocks!).
         if settings.enable_gemini_audio and settings.gemini_api_key:
-            fast_meta = await _fetch_oembed_metadata(video_id) or VideoMetadata(video_id=video_id)
             yt_ai_hit = await detect_via_gemini_youtube_url(fast_meta)
             if yt_ai_hit is not None:
                 if yt_ai_hit.has_intro and yt_ai_hit.confidence >= settings.min_confidence:

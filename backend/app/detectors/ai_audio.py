@@ -22,6 +22,7 @@ Determine if there is a NON-MUSIC INTRO or SELF-PROMOTION before the actual song
 - Movie trailer dialogues, cinematic sound effects, title cards, or disclaimers before the song's music starts.
 
 IMPORTANT:
+- First verify this video is actually a song / music video. If it is NOT a song or music video (e.g. a vlog, podcast, news clip, review, tutorial, or movie scene without a song), set has_intro to false.
 - Do NOT mark actual musical intros (guitar, piano, synth buildup, alaap, beats, orchestral opening of the song itself) as non-music intro!
 - If the song music starts immediately (within 0-3 seconds) with no promo/logo/dialogue, set has_intro to false.
 - Be precise to 0.5 seconds for intro_end_sec (the exact timestamp when the actual song music begins).

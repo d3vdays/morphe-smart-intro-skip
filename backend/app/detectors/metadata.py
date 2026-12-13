@@ -85,24 +85,54 @@ def is_indian_music_label(channel: str) -> bool:
 
 
 async def _fetch_oembed_metadata(video_id: str) -> Optional[VideoMetadata]:
-    """Lightweight YouTube oEmbed fallback (never bot-blocked on datacenter IPs)."""
+    """
+    Lightweight YouTube watch-page + oEmbed fetch (never bot-blocked on datacenter IPs).
+    Reliably extracts YouTube's <meta itemprop="genre"> (e.g. 'Music'), title, and channel
+    even when oEmbed returns 401 (embedding disabled).
+    """
+    title = ""
+    channel = ""
+    genre = ""
+
     try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            resp = await client.get(
-                "https://www.youtube.com/oembed",
-                params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
-            )
+        async with httpx.AsyncClient(
+            timeout=5.0,
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; SmartIntro/1.0)"},
+        ) as client:
+            resp = await client.get(f"https://www.youtube.com/watch?v={video_id}")
             if resp.status_code == 200:
-                data = resp.json()
-                channel = str(data.get("author_name") or "")
-                return VideoMetadata(
-                    video_id=video_id,
-                    title=str(data.get("title") or ""),
-                    channel=channel,
-                    is_indian_label=is_indian_music_label(channel),
+                html = resp.text
+                m_genre = re.search(r'<meta\s+itemprop="genre"\s+content="([^"]+)"', html)
+                m_title = re.search(r'<meta\s+name="title"\s+content="([^"]+)"', html)
+                m_chan = re.search(r'<link\s+itemprop="name"\s+content="([^"]+)"', html)
+                if m_genre:
+                    genre = m_genre.group(1).strip()
+                if m_title:
+                    title = m_title.group(1).strip()
+                if m_chan:
+                    channel = m_chan.group(1).strip()
+
+            if not title:
+                oresp = await client.get(
+                    "https://www.youtube.com/oembed",
+                    params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
                 )
+                if oresp.status_code == 200:
+                    data = oresp.json()
+                    title = str(data.get("title") or "")
+                    channel = channel or str(data.get("author_name") or "")
     except Exception as exc:
-        logger.debug("oEmbed fallback failed for %s: %s", video_id, exc)
+        logger.debug("Fast metadata fetch failed for %s: %s", video_id, exc)
+
+    if title or channel or genre:
+        return VideoMetadata(
+            video_id=video_id,
+            title=title,
+            channel=channel,
+            genre=genre,
+            is_indian_label=is_indian_music_label(channel),
+        )
     return None
 
 
