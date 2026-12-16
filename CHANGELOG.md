@@ -1,3 +1,9 @@
+## [1.1.7](https://github.com/d3vdays/morphe-smart-intro-skip/compare/v1.1.6...v1.1.7) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* Skip brief start auto-mute over Bluetooth/car audio to prevent AVRCP volume-zero bug ([df510a8](https://github.com/d3vdays/morphe-smart-intro-skip/commit/df510a8b356c3d3040d171b3226e1f8c75d9d0a6))
+
 ## [1.1.4](https://github.com/d3vdays/morphe-smart-intro-skip/compare/v1.1.3...v1.1.4) (2026-12-12)
 
 ### 🐛 Bug Fixes
