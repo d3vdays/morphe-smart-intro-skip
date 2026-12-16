@@ -1,6 +1,7 @@
 package app.smartintro.extension;
 
 import android.content.Context;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
@@ -159,9 +160,37 @@ public final class SmartIntroSkipExtension {
         }
     }
 
+    /**
+     * Returns true when audio is routed to a Bluetooth / car stereo device.
+     * Over Bluetooth AVRCP Absolute Volume, ADJUST_MUTE can drop car head-unit volume to 0
+     * and ignore ADJUST_UNMUTE, so we skip start-muting whenever Bluetooth audio is active.
+     */
+    private static boolean isBluetoothAudioActive(AudioManager am) {
+        try {
+            if (am.isBluetoothA2dpOn() || am.isBluetoothScoOn()) {
+                return true;
+            }
+            AudioDeviceInfo[] outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+            if (outputs != null) {
+                for (AudioDeviceInfo dev : outputs) {
+                    int type = dev.getType();
+                    // 7 = BLUETOOTH_SCO, 8 = BLUETOOTH_A2DP, 26 = BLE_HEADSET, 27 = BLE_SPEAKER
+                    if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            || type == 26
+                            || type == 27) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     private static void muteBriefly(long maxMuteMs) {
         AudioManager am = getAudioManager();
-        if (am == null) {
+        if (am == null || isBluetoothAudioActive(am)) {
             return;
         }
         synchronized (MUTE_LOCK) {
